@@ -61,13 +61,23 @@ std::unique_ptr<Target>& Targeting::getTarget(size_t pos)
 }
 
 Targeting::Targeting(const std::string& fsiMasterDev,
-                     const std::string& fsiSlaveDir) :
-    fsiMasterPath(fsiMasterDev), fsiSlaveBasePath(fsiSlaveDir)
+                     const std::string& fsiSlaveDir, bool newFSI) :
+    fsiMasterPath(fsiMasterDev), fsiSlaveBasePath(fsiSlaveDir), newFSI(newFSI)
 {
+    std::filesystem::path p0(fsiMasterPath);
+    std::filesystem::path p0Master = p0.parent_path().parent_path();
     std::regex exp{"fsi1/slave@([0-9]{2}):00", std::regex::extended};
 
+    if (!std::filesystem::exists(p0Master))
+    {
+        newFSI = true;
+        fsiMasterPath = "/dev/fsi/cfam0";
+        fsiSlaveBasePath = "/dev/fsi/";
+        exp = "cfam([0-9]+)";
+    }
+
     // Always create P0, the FSI master.
-    targets.push_back(std::make_unique<Target>(0, fsiMasterPath));
+    targets.push_back(std::make_unique<Target>(0, fsiMasterPath, newFSI));
     try
     {
         // Find the the remaining P9s dynamically based on which files show up
@@ -80,14 +90,15 @@ Targeting::Targeting(const std::string& fsiMasterDev,
                 auto pos = atoi(match[1].str().c_str());
                 if (pos == 0)
                 {
-                    log<level::ERR>("Unexpected FSI slave device name found",
-                                    entry("DEVICE_NAME=%s", path.c_str()));
                     continue;
                 }
 
-                path += "/raw";
+                if (!newFSI)
+                {
+                    path += "/raw";
+                }
 
-                targets.push_back(std::make_unique<Target>(pos, path));
+                targets.push_back(std::make_unique<Target>(pos, path, newFSI));
             }
         }
     }

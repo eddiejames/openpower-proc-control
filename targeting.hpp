@@ -27,8 +27,8 @@ class Target
      * @param[in] - The logical position of the target
      * @param[in] - The sysfs device path
      */
-    Target(size_t position, const std::string& devPath) :
-        pos(position), cfamPath(devPath)
+    Target(size_t position, const std::string& devPath, bool newFSI) :
+        pos(position), cfamPath(devPath), newFSI(newFSI)
     {}
 
     Target() = delete;
@@ -59,6 +59,14 @@ class Target
      */
     int getCFAMFD();
 
+    /*
+     * Returns whether to use new FSI driver or not
+     */
+    bool isNewFSI() const
+    {
+        return newFSI;
+    }
+
   private:
     /**
      * The logical position of this target
@@ -74,6 +82,11 @@ class Target
      * The file descriptor to use for read/writeCFAMReg
      */
     std::unique_ptr<openpower::util::FileDescriptor> cfamFD;
+
+    /**
+     * Boolean to indicate whether to use new FSI driver or not
+     */
+    bool newFSI;
 };
 
 /**
@@ -87,10 +100,12 @@ class Targeting
      * for them.
      * @param[in] fsiMasterDev - the sysfs device for the master
      * @param[in] fsiSlaveDirectory - the base sysfs dir for slaves
+     * @param[in] newFSI - whether to use new FSI driver or not
      */
-    Targeting(const std::string& fsiMasterDev, const std::string& fsiSlaveDir);
+    Targeting(const std::string& fsiMasterDev, const std::string& fsiSlaveDir,
+              bool newFSI = false);
 
-    Targeting() : Targeting(fsiMasterDevPath, fsiSlaveBaseDir) {}
+    Targeting() : Targeting(fsiMasterDevPath, fsiSlaveBaseDir, false) {}
 
     ~Targeting() = default;
     Targeting(const Targeting&) = default;
@@ -126,6 +141,14 @@ class Targeting
      */
     std::unique_ptr<Target>& getTarget(size_t pos);
 
+    /*
+     * Returns whether to use new FSI driver or not
+     */
+    bool isNewFSI() const
+    {
+        return newFSI;
+    }
+
   private:
     /**
      * The path to the fsi-master sysfs device to access
@@ -141,6 +164,11 @@ class Targeting
      * A container of Targets in the system
      */
     std::vector<std::unique_ptr<Target>> targets;
+
+    /**
+     * Boolean to indicate whether to use new FSI driver or not
+     */
+    bool newFSI;
 };
 
 } // namespace targeting

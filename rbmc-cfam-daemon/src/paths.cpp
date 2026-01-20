@@ -12,7 +12,7 @@ std::filesystem::path getDeviceDir()
 
 std::filesystem::path getFSIMasterDir()
 {
-    return std::filesystem::path{"/sys/class/fsi-master"};
+    return std::filesystem::path{"/sys/class/fsi-controller"};
 }
 
 } // namespace paths
