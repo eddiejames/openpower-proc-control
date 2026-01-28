@@ -21,6 +21,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <regex>
 
 namespace openpower
 {
@@ -30,9 +31,10 @@ namespace openfsi
 using namespace phosphor::logging;
 namespace fsi_error = sdbusplus::org::open_power::Proc::FSI::Error;
 
-constexpr auto masterScanPath = "/sys/class/fsi-master/fsi0/rescan";
-constexpr auto hubScanPath = "/sys/class/fsi-master/fsi1/rescan";
+constexpr auto masterPath = "/sys/class/fsi-master/";
 constexpr auto masterCalloutPath = "/sys/class/fsi-master/fsi0/slave@00:00/raw";
+constexpr auto controllerPath = "/sys/class/fsi-controller/";
+constexpr auto controllerCalloutPath = "/dev/fsi/cfam0";
 
 /**
  * Writes a 1 to the sysfs file passed in to trigger
@@ -67,6 +69,18 @@ static void doScan(const std::string& path)
  */
 void scan()
 {
+    auto calloutPath = masterCalloutPath;
+    auto classPath = masterPath;
+    std::regex exp{"slave@([0-9]{2}):([0-9]{2})", std::regex::extended};
+    bool anyCfam = false;
+
+    if (std::filesystem::exists(controllerPath))
+    {
+        calloutPath = controllerCalloutPath;
+        classPath = controllerPath;
+        exp = "cfam([-s]*)([0-9]+)";
+    }
+
     // Note: Currently the FSI device driver will always return success on both
     // the master and hub scans.  The only way we can detect something
     // went wrong is if the master scan didn't create the hub scan file, so
@@ -76,7 +90,26 @@ void scan()
 
     try
     {
-        doScan(masterScanPath);
+        for (auto& controllerDir :
+             std::filesystem::directory_iterator(classPath))
+        {
+            auto scanPath = controllerDir.path() / "rescan";
+
+            doScan(scanPath);
+
+            for (auto& cfamDir :
+                 std::filesystem::directory_iterator(controllerDir))
+            {
+                std::string path = cfamDir.path();
+                std::smatch match;
+
+                if (std::regex_search(path, match, exp))
+                {
+                    anyCfam = true;
+                    break;
+                }
+            }
+        }
     }
     catch (const std::system_error& e)
     {
@@ -86,38 +119,18 @@ void scan()
 
         elog<fsi_error::MasterDetectionFailure>(
             metadata::CALLOUT_ERRNO(e.code().value()),
-            metadata::CALLOUT_DEVICE_PATH(masterCalloutPath));
+            metadata::CALLOUT_DEVICE_PATH(calloutPath));
     }
 
-    if (!std::filesystem::exists(hubScanPath))
+    if (!anyCfam)
     {
-        log<level::ERR>("The FSI master scan did not create a hub scan file");
+        log<level::ERR>("The FSI master scan did not create a cfam file");
 
         using metadata = org::open_power::Proc::FSI::MasterDetectionFailure;
 
         elog<fsi_error::MasterDetectionFailure>(
             metadata::CALLOUT_ERRNO(0),
-            metadata::CALLOUT_DEVICE_PATH(masterCalloutPath));
-    }
-
-    try
-    {
-        doScan(hubScanPath);
-    }
-    catch (const std::system_error& e)
-    {
-        // If the device driver is ever updated in the future to fail the sysfs
-        // write call on a scan failure then it should also provide some hints
-        // about which hardware failed so we can do an appropriate callout
-        // here.  At this point in time, the driver shouldn't ever fail so
-        // we won't worry about guessing at the callout.
-
-        log<level::ERR>("Failed to run the FSI hub scan");
-
-        using metadata = org::open_power::Proc::FSI::SlaveDetectionFailure;
-
-        elog<fsi_error::SlaveDetectionFailure>(
-            metadata::ERRNO(e.code().value()));
+            metadata::CALLOUT_DEVICE_PATH(calloutPath));
     }
 }
 

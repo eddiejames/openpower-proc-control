@@ -15,8 +15,17 @@ namespace misc
 {
 
 constexpr auto cfamResetPath = "/sys/class/fsi-master/fsi0/device/cfam_reset";
+constexpr auto cfamResetPathNew = "/sys/class/fsi-controller/fsi0/link_reset";
 
 using namespace phosphor::logging;
+
+static void setCfamReset(std::ofstream& file)
+{
+    // Write a 0 to have kernel toggle the reset
+    file << "0";
+    file.close();
+    log<level::DEBUG>("cfam reset via sysfs complete");
+}
 
 /**
  * @brief Reset the CFAM using the appropriate GPIO
@@ -27,20 +36,19 @@ void cfamReset()
     // First look if system supports kernel sysfs based cfam reset
     // If it does then write a 1 and let the kernel handle the reset
     std::ofstream file;
+    file.open(cfamResetPathNew);
+    if (file)
+    {
+        return setCfamReset(file);
+    }
     file.open(cfamResetPath);
-    if (!file)
+    if (file)
     {
-        log<level::DEBUG>("system does not support kernel cfam reset, default "
-                          "to using libgpiod");
+        return setCfamReset(file);
     }
-    else
-    {
-        // Write a 1 to have kernel toggle the reset
-        file << "1";
-        file.close();
-        log<level::DEBUG>("cfam reset via sysfs complete");
-        return;
-    }
+
+    log<level::DEBUG>("system does not support kernel cfam reset, default "
+                      "to using libgpiod");
 
     // No kernel support so toggle gpio from userspace
     const std::string cfamReset = {"cfam-reset"};
